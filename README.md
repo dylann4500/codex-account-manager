@@ -66,6 +66,14 @@ Switch away from the profile before removing it. Main holds the shared workspace
 
 Switching quits all windows in the source profile. Finish jobs and save drafts first. Cloud conversations, running tasks and unsent text do not transfer. If Codex has no saved local thread ID, the shortcut just switches profiles.
 
+## Auto-switch a goal
+
+Open an active or usage-limited local goal in Codex. From the people icon in the menu bar, choose **Auto-Switch for Current Goal…**, then **Enable Auto-Switch**.
+
+When a usage limit pauses the selected goal, the switcher looks for another signed-in account with available usage. It waits for other turns in the source profile to finish, quits that profile, then reopens and resumes the same goal. If no alternate account is available, it checks again in five minutes. Keep the switcher running and use profiles allowed to share the conversation.
+
+Auto-switch is opt-in and watches one goal at a time. Open a different goal to change which one it watches. Choose **Turn Off Goal Auto-Switch** to stop watching. Manual pauses leave the goal paused, and completed goals stop being watched.
+
 ## Shared data
 
 Each extra profile has its own sign-in and desktop settings. All profiles use the same local conversation history, attachments, worktrees and SQLite runtime state. The switcher checks for project edits every three seconds and when you switch.

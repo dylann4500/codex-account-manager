@@ -4,8 +4,8 @@ set -eu
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 umask 077
-version=0.2.0
-sha=12d4951d90294560f61372a5ff43e2f8848b9b2ca0c4dff3ca16a50fad9f9326
+version=0.3.0
+sha=b47b3cfdb15e43543f9e1ed1230ca87be29c0319ac9f0af63437bf222f6d4aa6
 url="https://github.com/dylann4500/codex-account-manager/releases/download/v$version/Codex-Account-Manager.dmg"
 name='Codex Account Manager.app'
 bundle=local.threadhandoff.profiles
@@ -28,8 +28,8 @@ verify() {
   [ "$(field "$1" CFBundleIdentifier)" = "$bundle" ] &&
   [ "$(field "$1" CFBundleShortVersionString)" = "$version" ] &&
   codesign --verify --strict --all-architectures "$1" &&
-  codesign -dv --arch arm64 --verbose=4 "$1" 2>&1 | grep -qx 'CDHash=69114e8d04bd310550922ea78d149a3da935889b' &&
-  codesign -dv --arch x86_64 --verbose=4 "$1" 2>&1 | grep -qx 'CDHash=b468687eff90d47579bd37188437ca63828b64e6'
+  codesign -dv --arch arm64 --verbose=4 "$1" 2>&1 | grep -qx 'CDHash=fdb53a9b8c3a804e194f16c8c8a018d237021d34' &&
+  codesign -dv --arch x86_64 --verbose=4 "$1" 2>&1 | grep -qx 'CDHash=e7b872c954c80fcbf0b44662117c65a5b630bea9'
 }
 ready=yes
 for db in state_5.sqlite .codex-global-state.sqlite; do
@@ -47,7 +47,7 @@ else
   if [ -e "$dest" ]; then
     [ "$(field "$dest" CFBundleIdentifier)" = "$bundle" ] || fail "An unrelated app occupies $dest."
     case "$(field "$dest" CFBundleShortVersionString)" in
-      0.1.0|0.1.1|0.1.2) ;;
+      0.1.0|0.1.1|0.1.2|0.2.0|0.2.1-local) ;;
       *) fail "Unexpected or modified build at $dest. Left it in place." ;;
     esac
     if pgrep -f '/Codex Account Manager.app/Contents/MacOS/Profiles$' >/dev/null; then

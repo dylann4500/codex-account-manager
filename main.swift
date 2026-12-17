@@ -381,6 +381,132 @@ func recent() throws -> [Chat] {
   }
 }
 
+// One short-lived app-server session per check. Resume the goal via its API
+// before the destination app opens the thread and takes its writer lock.
+final class GoalServer {
+  private let process = Process()
+  private let input = Pipe()
+  private let output = Pipe()
+  private var buffer = Data()
+  private var sequence = 0
+
+  init(profileHome: String) throws {
+    process.executableURL = URL(
+      fileURLWithPath: bundle + "/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
+    process.arguments = ["app-server", "--enable", "goals"]
+    let supplied = ProcessInfo.processInfo.environment
+    var environment = supplied.filter {
+      !$0.key.hasPrefix("CODEX_") && !$0.key.hasPrefix("OPENAI_")
+    }
+    environment["CODEX_HOME"] = profileHome
+    environment["CODEX_SQLITE_HOME"] = mainHome
+    process.environment = environment
+    process.standardInput = input
+    process.standardOutput = output
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    DispatchQueue.global().asyncAfter(deadline: .now() + 15) { [weak process] in
+      if let process, process.isRunning { process.terminate() }
+    }
+    _ = try request(
+      "initialize",
+      [
+        "clientInfo": [
+          "name": "codex_account_manager",
+          "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+            ?? "0.3.0",
+        ]
+      ])
+    try send(["method": "initialized"])
+  }
+
+  deinit {
+    try? input.fileHandleForWriting.close()
+    if process.isRunning { process.terminate() }
+    process.waitUntilExit()
+  }
+
+  private func send(_ message: Object) throws {
+    var data = try JSONSerialization.data(withJSONObject: message)
+    data.append(10)
+    try input.fileHandleForWriting.write(contentsOf: data)
+  }
+
+  func request(_ method: String, _ params: Object) throws -> Object {
+    sequence += 1
+    try send(["id": sequence, "method": method, "params": params])
+    while true {
+      if let end = buffer.firstIndex(of: 10) {
+        let line = Data(buffer[..<end])
+        buffer.removeSubrange(...end)
+        guard let message = try? JSONSerialization.jsonObject(with: line) as? Object,
+          message["id"] as? Int == sequence
+        else { continue }
+        if let result = message["result"] as? Object { return result }
+        throw ProfileIssue("Codex declined " + method + ".")
+      }
+      let chunk = output.fileHandleForReading.availableData
+      guard !chunk.isEmpty else {
+        throw ProfileIssue("The Codex app server stopped during " + method + ".")
+      }
+      buffer.append(chunk)
+    }
+  }
+
+  func accountEmail() throws -> String? {
+    let result = try request("account/read", ["refreshToken": false])
+    guard let account = result["account"] as? Object, account["type"] as? String == "chatgpt"
+    else { return nil }
+    return (account["email"] as? String)?.lowercased()
+  }
+
+  func hasUsage() throws -> Bool {
+    let result = try request("account/rateLimits/read", ["excludeResetCreditDetails": true])
+    return result["ordinaryUsageAllowed"] as? Bool == true
+  }
+
+  func resume(_ goal: WatchedGoal) throws {
+    let result = try request("thread/goal/get", ["threadId": goal.thread])
+    guard let existing = result["goal"] as? Object,
+      existing["status"] as? String == "usageLimited",
+      goal.currentStatus() == "usage_limited"
+    else {
+      throw ProfileIssue("The selected goal is no longer paused by the usage limit.")
+    }
+    let updated = try request(
+      "thread/goal/set", ["threadId": goal.thread, "status": "active", "origin": "user"])
+    guard (updated["goal"] as? Object)?["status"] as? String == "active" else {
+      throw ProfileIssue("Codex did not reactivate the goal.")
+    }
+  }
+}
+
+struct WatchedGoal: Codable, Equatable {
+  let thread: String
+  let goal: String
+
+  init?(thread: String) {
+    guard UUID(uuidString: thread) != nil,
+      let row =
+        (try? readRows(
+          mainHome + "/goals_1.sqlite",
+          "SELECT goal_id,status FROM thread_goals WHERE thread_id='\(thread)'"))?.first,
+      ["active", "usage_limited"].contains(row[1]), UUID(uuidString: row[0]) != nil
+    else { return nil }
+    self.thread = thread
+    goal = row[0]
+  }
+
+  func currentStatus() -> String? {
+    guard UUID(uuidString: thread) != nil, UUID(uuidString: goal) != nil else { return nil }
+    return
+      (try? readRows(
+        mainHome + "/goals_1.sqlite",
+        "SELECT status FROM thread_goals WHERE thread_id='\(thread)' AND goal_id='\(goal)'"))?
+      .first?.first
+  }
+}
+
 class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   let menu = NSMenu()
@@ -492,6 +618,168 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     return owners
   }
+  var watchedGoal: WatchedGoal? {
+    get {
+      prefs.data(forKey: "goalHandoff").flatMap {
+        try? JSONDecoder().decode(WatchedGoal.self, from: $0)
+      }
+    }
+    set {
+      prefs.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "goalHandoff")
+      nextGoalCheck = .distantPast
+      goalHandoffStatus = nil
+    }
+  }
+  var nextGoalCheck = Date.distantPast
+  var goalHandoffStatus: String?
+  var checkingGoalAccounts = false
+  var exhaustedGoalProfiles: [Int: Date] = [:]
+
+  @objc func watchCurrentGoal() {
+    let running = instances()
+    let profile = running.first(where: { $0.value.isActive })?.key ?? last
+    guard let thread = currentThread(profile), let goal = WatchedGoal(thread: thread) else {
+      message(
+        "Open a local goal first",
+        "Choose an active or usage-limited goal, then enable automatic switching from the menu.")
+      return
+    }
+    app.activate(ignoringOtherApps: true)
+    let alert = NSAlert()
+    let replacing = watchedGoal != nil && watchedGoal != goal
+    alert.messageText = replacing ? "Watch this goal instead?" : "Auto-switch for this goal?"
+    alert.informativeText =
+      "When a usage limit pauses this goal, the switcher can quit its Codex profile and reopen the same chat under an available account. Use profiles allowed to share this chat. Save drafts before leaving the goal running."
+    alert.addButton(withTitle: "Enable Auto-Switch")
+    alert.addButton(withTitle: "Cancel")
+    if alert.runModal() == .alertFirstButtonReturn {
+      exhaustedGoalProfiles = [:]
+      watchedGoal = goal
+    }
+  }
+
+  @objc func stopWatchingGoal() {
+    watchedGoal = nil
+    exhaustedGoalProfiles = [:]
+  }
+
+  private func otherTurnsIdle(
+    _ goal: WatchedGoal, profile: Int, running: [Int: NSRunningApplication]
+  ) -> Bool {
+    guard
+      let active = try? readRows(
+        mainHome + "/thread_history_1.sqlite",
+        "SELECT DISTINCT thread_id FROM thread_turns WHERE status='inProgress' AND completed_at IS NULL"
+      )
+    else { return false }
+    return !active.contains { row in
+      guard let id = row.first, id != goal.thread else { return false }
+      guard let writers = writerProfiles(id, running: running) else { return true }
+      return writers.contains(profile) || writers.contains(0)
+    }
+  }
+
+  private func goalProfile(_ goal: WatchedGoal, running: [Int: NSRunningApplication]) -> Int? {
+    guard let writers = writerProfiles(goal.thread, running: running), writers.count <= 1
+    else { return nil }
+    if let writer = writers.first { return writer }
+    let matching = running.keys.filter { currentThread($0) == goal.thread }
+    return matching.count == 1 ? matching.first : nil
+  }
+
+  func checkWatchedGoal() {
+    guard let goal = watchedGoal, Date() >= nextGoalCheck, opening.isEmpty,
+      !handingOff, !checkingGoalAccounts
+    else { return }
+    switch goal.currentStatus() {
+    case "usage_limited": break
+    case "complete":
+      stopWatchingGoal()
+      return
+    default:
+      goalHandoffStatus = nil
+      return
+    }
+    let running = instances()
+    guard let from = goalProfile(goal, running: running), let source = running[from]
+    else {
+      goalHandoffStatus = "Auto-switch waiting for the goal’s Codex window"
+      return
+    }
+    guard otherTurnsIdle(goal, profile: from, running: running) else {
+      goalHandoffStatus = "Auto-switch waiting for other turns to finish"
+      return
+    }
+
+    exhaustedGoalProfiles[from] = Date().addingTimeInterval(360)
+    let eligible = profiles.active.filter {
+      $0 != from && running[$0] == nil && (exhaustedGoalProfiles[$0] ?? .distantPast) < Date()
+        && ($0 == 1 || fm.fileExists(atPath: homeFor($0) + "/auth.json"))
+    }
+    let ordered = eligible.filter { $0 > from } + eligible.filter { $0 < from }
+    let candidates = ordered.map { ($0, homeFor($0)) }
+    let sourceHome = homeFor(from)
+    checkingGoalAccounts = true
+    nextGoalCheck = Date().addingTimeInterval(300)
+    goalHandoffStatus = "Checking account usage…"
+    DispatchQueue.global(qos: .utility).async {
+      let sourceEmail = try? GoalServer(profileHome: sourceHome).accountEmail()
+      let to = candidates.first { _, home in
+        guard let sourceEmail,
+          let server = try? GoalServer(profileHome: home),
+          let email = try? server.accountEmail(), email != sourceEmail
+        else { return false }
+        return (try? server.hasUsage()) == true
+      }?.0
+      DispatchQueue.main.async {
+        self.checkingGoalAccounts = false
+        guard self.watchedGoal == goal, goal.currentStatus() == "usage_limited" else { return }
+        guard let to else {
+          self.goalHandoffStatus =
+            "No alternate account verified available · checking again in 5 min"
+          return
+        }
+        let now = instances()
+        guard now[from]?.processIdentifier == source.processIdentifier, now[to] == nil,
+          self.goalProfile(goal, running: now) == from, profiles.active.contains(to),
+          self.otherTurnsIdle(goal, profile: from, running: now)
+        else { return }
+        do {
+          if to != 1 { try prepare(homeFor(to)) }
+          try seedSidebar(homeFor(to))
+        } catch {
+          self.goalHandoffStatus = "Auto-switch waiting · destination could not be prepared"
+          return
+        }
+        self.beginHandoff(source, from: from, to: to, thread: goal.thread, goal: goal)
+      }
+    }
+  }
+
+  private func reactivateGoal(_ goal: WatchedGoal, destination: Int) {
+    let home = homeFor(destination)
+    DispatchQueue.global(qos: .utility).async {
+      let activated: Bool
+      do {
+        let server = try GoalServer(profileHome: home)
+        try server.resume(goal)
+        activated = true
+      } catch {
+        activated = goal.currentStatus() == "active"
+      }
+      DispatchQueue.main.async {
+        self.handingOff = false
+        if activated {
+          self.goalHandoffStatus = nil
+          self.nextGoalCheck = Date().addingTimeInterval(30)
+        } else {
+          self.stopWatchingGoal()
+          self.goalHandoffStatus = "Use Resume Goal in Codex to continue"
+        }
+        self.switchTo(destination)
+      }
+    }
+  }
   func cycle() {
     guard opening.isEmpty, !handingOff, Date().timeIntervalSince(lastCycle) > 0.65 else { return }
     let running = instances()
@@ -510,10 +798,11 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
     beginHandoff(source, from: sender.tag, to: last, thread: chat)
   }
   func beginHandoff(
-    _ source: NSRunningApplication, from: Int, to: Int, thread: String?, resume: Bool = true
+    _ source: NSRunningApplication, from: Int, to: Int, thread: String?, resume: Bool = true,
+    goal: WatchedGoal? = nil
   ) {
     guard !handingOff, opening.isEmpty, from != to else { return }
-    if !prefs.bool(forKey: "confirmedQuit") {
+    if goal == nil && !prefs.bool(forKey: "confirmedQuit") {
       let alert = NSAlert()
       alert.messageText = "Quit " + name(from) + " and open " + name(to) + "?"
       alert.informativeText =
@@ -556,8 +845,12 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.writerProfiles($0, running: running)?.subtracting([to]).isEmpty == true
           } ?? true)
         {
-          self.handingOff = false
-          self.switchTo(to)
+          if let goal, self.watchedGoal == goal {
+            self.reactivateGoal(goal, destination: to)
+          } else {
+            self.handingOff = false
+            self.switchTo(to)
+          }
           return
         }
       }
@@ -672,6 +965,9 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
       guard let self else { return }
       try? syncStore.collect(homeFor(self.last))
     }
+    Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+      self?.checkWatchedGoal()
+    }
     setupShortcut()
     syncShortcut()
   }
@@ -734,6 +1030,17 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if let next = profiles.next(last) {
       _ = row("Next Profile  →  " + name(next), #selector(selectProfile(_:)), next, "n")
       _ = row(unavailable ? "Shortcut unavailable  ⌃⌥⌘]" : "Quit & Continue in Next Profile   ⌃⌥⌘]")
+    }
+    if let goalHandoffStatus { _ = row(goalHandoffStatus) }
+    if let watchedGoal {
+      if currentThread(last) != watchedGoal.thread
+        || WatchedGoal(thread: watchedGoal.thread) != watchedGoal
+      {
+        _ = row("Auto-Switch for Current Goal…", #selector(watchCurrentGoal))
+      }
+      _ = row("Turn Off Goal Auto-Switch", #selector(stopWatchingGoal))
+    } else {
+      _ = row("Auto-Switch for Current Goal…", #selector(watchCurrentGoal))
     }
     addLibrary(running)
     menu.addItem(.separator())
@@ -1086,6 +1393,32 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
   try seedSidebar(homes[1])
   let seeded = try snapshot(homes[1])
   precondition(same(seeded["local-projects"], original["local-projects"]))
+  let testThread = UUID().uuidString.lowercased()
+  let testGoal = UUID().uuidString.lowercased()
+  precondition(sqlite3_open(mainHome + "/goals_1.sqlite", &testDB) == SQLITE_OK)
+  func setTestGoal(_ identifier: String, _ status: String) {
+    precondition(
+      sqlite3_exec(
+        testDB,
+        "INSERT OR REPLACE INTO thread_goals VALUES ('\(testThread)', '\(identifier)', '\(status)')",
+        nil, nil, nil) == SQLITE_OK)
+  }
+  precondition(
+    sqlite3_exec(
+      testDB,
+      "CREATE TABLE thread_goals(thread_id TEXT PRIMARY KEY, goal_id TEXT, status TEXT)",
+      nil, nil, nil) == SQLITE_OK)
+  setTestGoal(testGoal, "paused")
+  precondition(WatchedGoal(thread: testThread) == nil)
+  setTestGoal(testGoal, "active")
+  let watched = WatchedGoal(thread: testThread)!
+  setTestGoal(testGoal, "usage_limited")
+  precondition(watched.currentStatus() == "usage_limited")
+  precondition(WatchedGoal(thread: testThread) == watched)
+  setTestGoal(UUID().uuidString.lowercased(), "usage_limited")
+  precondition(watched.currentStatus() == nil)
+  sqlite3_close(testDB)
+  print("Goal opt-in, usage pause and replacement checks passed.")
   print("Fresh setup, project sharing and stale deletion checks passed.")
 #else
   if CommandLine.arguments.contains("--check") {
