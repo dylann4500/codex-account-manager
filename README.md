@@ -1,6 +1,4 @@
-<h1 align="center">Codex Account Manager</h1>
-
-<p align="center">A Mac menu bar app for switching between up to six Codex accounts with one shared local workspace.</p>
+![Codex Account Manager — switch accounts and keep the same local chat](docs/overview.png)
 
 <p align="center">
   <a href="https://github.com/dylann4500/codex-account-manager/releases/latest/download/Codex-Account-Manager.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download_for_macOS-1268DB?style=for-the-badge&amp;logo=apple&amp;logoColor=white"></a>
@@ -8,47 +6,28 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-CAE6FF?style=for-the-badge&amp;labelColor=174A8E"></a>
 </p>
 
-### Install with a coding agent
+## Install Codex Account Manager
 
-Copy this into an agent that can run commands on your Mac.
+**macOS 14+ · Apple silicon and Intel** · Open a local Codex project in the ChatGPT Mac app before setup.
+
+**Download for Mac** — [Open the disk image](https://github.com/dylann4500/codex-account-manager/releases/latest/download/Codex-Account-Manager.dmg), drag **Codex Account Manager** to **Applications**, then open it. If upgrading, quit the old switcher first.
+
+**Or paste this into a coding agent** that can run commands on your Mac.
 
 ```text
-Install Codex Account Manager on my Mac from https://github.com/dylann4500/codex-account-manager
-Follow AGENTS.md, verify the installation, and open the app. Leave my current Codex session running.
+Install and verify this app on my Mac, then open it.
+https://github.com/dylann4500/codex-account-manager
+Keep my current Codex session running.
 ```
-
-**For agents** · [Setup instructions](AGENTS.md) · [Installer](install.sh) · [Manual setup](#quick-start)
-
-The installer checks the download and installs the Mac app without admin rights on a fresh setup. You review the shared-history notice and sign in yourself. Only connect accounts allowed to share local chats and files.
-
-![Profile menu and keyboard shortcut for continuing the same chat](docs/overview.png)
-
-<p align="center">
-  <a href="#quick-start">Quick start</a> · <a href="#switching-accounts">Shortcuts</a> · <a href="#shared-data">Shared data</a> · <a href="#troubleshooting">Troubleshooting</a>
-</p>
-
-## At a glance
-
-Sign in to each account once. When you want to continue a saved local chat under another account, press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>Command</kbd> + <kbd>]</kbd> in Codex. The app remembers the thread, quits the current profile, waits for the chat lock to clear, then asks the next configured profile to reopen it.
-
-| Feature | What you get |
-| --- | --- |
-| **Six named profiles** | Separate sign-ins with a menu bar number showing the last active profile. |
-| **Shared Projects** | Folders, project order, pins and chat assignments follow you across profiles. |
-| **Recent Chats** | Open the latest saved conversation or browse recent work from the menu bar. |
-| **Local setup** | A universal Mac app with no Terminal setup or separate service to run. |
-
-> [!IMPORTANT]
-> Only connect accounts allowed to share all local data. Continuing a chat can send its context to another workspace. Project removals sync too. Back up your Codex data before using this experimental app.
 
 ## Quick start
 
-**[Download Codex Account Manager for Mac](https://github.com/dylann4500/codex-account-manager/releases/latest/download/Codex-Account-Manager.dmg)** · macOS 14 or later · Apple silicon and Intel
+1. Review the shared-history notice. Click the **people icon** in the menu bar. **Main** is your existing profile.
+2. Save your drafts and finish running jobs. Choose **Add Profile…**, enter an optional name, then click **Add and Open**. Sign in through ChatGPT.
+3. Press **⌃⌥⌘]** in Codex to reopen the same saved local chat in the next configured profile.
 
-1. **Open a local project** in the ChatGPT Mac app. Keep ChatGPT in Applications.
-2. **Install the app.** Open the downloaded disk image, drag Codex Account Manager to Applications, then launch it from there.
-3. **Add an account.** Accept the sharing notice and click the people icon in the menu bar. **Main** is your existing profile. Finish any running work, choose **Profile 2**, then sign in through ChatGPT.
-4. **Try the shortcut.** Open a saved local chat and press **⌃⌥⌘]** to continue in the next configured profile. Add more profiles whenever you need them.
+> [!IMPORTANT]
+> Only connect accounts allowed to share local data. Continuing a chat can send its context to another workspace. Project removals sync too. Back up your Codex data before using this experimental app.
 
 <details>
 <summary><strong>macOS blocked the first launch?</strong></summary>
@@ -64,6 +43,19 @@ Quit the previous switcher before opening Codex Account Manager. The app uses th
 
 </details>
 
+## Manage profiles
+
+Add as many profiles as you need. Existing profile folders are detected automatically. Each profile keeps its number when you remove another one.
+
+| Menu item | What it does |
+| --- | --- |
+| **Add Profile…** | Creates a separate sign-in and opens it for setup. |
+| **Rename Profile** | Changes the menu label without moving data. |
+| **Remove Profile** | Removes a closed profile from the menu, shortcut rotation and project sync. |
+| **Restore Profile** | Brings back a removed profile with its original number and data. |
+
+Switch away from the profile before removing it. Main holds the shared workspace and stays available. **Removal keeps the saved sign-in on this Mac.** If you want to end the session, sign out in ChatGPT before removing the profile.
+
 ## Switching accounts
 
 | Action | Result |
@@ -71,7 +63,6 @@ Quit the previous switcher before opening Codex Account Manager. The app uses th
 | **⌃⌥⌘]** in Codex | Switches to the next configured account and requests the same local thread. |
 | **Next Profile** or a numbered profile | Switches accounts and keeps the destination’s own view. |
 | **Resume Latest** | Opens the most recently active saved chat, which may differ from the one on screen. |
-| **Rename Profiles** | Sets a label for each slot, such as Main or Studio. |
 
 Switching quits all windows in the source profile. Finish jobs and save drafts first. Cloud conversations, running tasks and unsent text do not transfer. If Codex has no saved local thread ID, the shortcut just switches profiles.
 

@@ -61,14 +61,14 @@ for (i, s) in ["Main  ·  Open", "Studio", "Personal"].enumerated() {
 }
 box(645, 205, 356, 1, 0, 0xCFE3F8)
 box(638, 217, 370, 39, 9, 0x1068D9)
-t("Next Profile  →  Studio", 651, 225, 18, 0xFFFFFF, .medium)
-t("⌘N", 956, 225, 18, 0xFFFFFF)
+t("Add Profile…", 651, 225, 18, 0xFFFFFF, .medium)
+t("+", 976, 225, 18, 0xFFFFFF)
 t("Quit & Continue in Next Profile", 651, 264, 15, 0x456288)
 t("⌃⌥⌘]", 924, 263, 16, 0x456288)
-for (i, s) in ["Resume Latest in Main", "Recent Chats in Main", "Projects in Main"].enumerated() {
+for (i, s) in ["Rename Profile", "Remove Profile", "Restore Profile"].enumerated() {
   let y = CGFloat(299 + i * 36)
   t(s, 651, y, 18, ink)
-  if i > 0 { t("›", 978, y - 5, 23, ink, .medium) }
+  t("›", 978, y - 5, 23, ink, .medium)
 }
 try b.representation(using: .png, properties: [:])!.write(
   to: URL(fileURLWithPath: "docs/overview.png"))

@@ -32,8 +32,8 @@ func instances() -> [Int: NSRunningApplication] {
       String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(
         separator: "\n"
       ).map(String.init))
-    let matches = homes.indices.filter { files.contains("n" + homes[$0] + stateFile) }
-    if matches.count == 1, let index = matches.first { result[index + 1] = a }
+    let matches = profiles.active.filter { files.contains("n" + homeFor($0) + stateFile) }
+    if matches.count == 1, let index = matches.first { result[index] = a }
   }
   return result
 }
@@ -92,7 +92,61 @@ func prepare(_ home: String) throws {
     try Data().write(to: URL(fileURLWithPath: marker), options: .atomic)
   }
 }
-let homes = [mainHome] + (2...6).map { dir($0) + "/home" }
+func homeFor(_ id: Int) -> String { id == 1 ? mainHome : dir(id) + "/home" }
+// Stable directory numbers keep old deep links and profile settings intact.
+struct ProfileList {
+  private(set) var active = [1]
+  private(set) var removed = [Int]()
+  init() {
+    let entries = (try? fm.contentsOfDirectory(atPath: base.path)) ?? []
+    for id in Set(entries.compactMap(Int.init)).sorted() where id > 1 {
+      guard entries.contains(String(id)),
+        (try? fm.attributesOfItem(atPath: dir(id))[.type] as? FileAttributeType) == .typeDirectory
+      else { continue }
+      if fm.fileExists(atPath: dir(id) + "/.removed") {
+        removed.append(id)
+      } else {
+        active.append(id)
+      }
+    }
+  }
+  mutating func add() throws -> Int {
+    var id = 2
+    while fm.fileExists(atPath: dir(id)) { id += 1 }
+    try fm.createDirectory(
+      at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try fm.createDirectory(
+      atPath: dir(id), withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    active.append(id)
+    active.sort()
+    return id
+  }
+  mutating func remove(_ id: Int) throws {
+    guard id != 1, active.contains(id) else {
+      throw ProfileIssue("Main must stay available for shared history.")
+    }
+    try Data().write(to: URL(fileURLWithPath: dir(id) + "/.removed"), options: .withoutOverwriting)
+    active.removeAll { $0 == id }
+    removed.append(id)
+    removed.sort()
+  }
+  mutating func restore(_ id: Int) throws {
+    guard removed.contains(id) else { return }
+    try fm.removeItem(atPath: dir(id) + "/.removed")
+    removed.removeAll { $0 == id }
+    active.append(id)
+    active.sort()
+  }
+  func next(_ current: Int) -> Int? {
+    let ready = active.filter {
+      $0 != current && ($0 == 1 || fm.fileExists(atPath: homeFor($0) + "/auth.json"))
+    }
+    return ready.first { $0 > current } ?? ready.first
+  }
+}
+var profiles = ProfileList()
+var homes: [String] { profiles.active.map(homeFor) }
+
 typealias Object = [String: Any]
 let sharedKeys = [
   "local-projects", "project-order", "thread-project-assignments", "pinned-project-ids",
@@ -330,7 +384,7 @@ func recent() throws -> [Chat] {
 class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   let menu = NSMenu()
-  var last = max(1, min(6, prefs.integer(forKey: "last"))) {
+  var last = profiles.active.first(where: { $0 == prefs.integer(forKey: "last") }) ?? 1 {
     didSet {
       prefs.set(last, forKey: "last")
       item.button?.title = " \(last)"
@@ -370,7 +424,7 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
       WHERE o.scope='global' AND o.key='electron-renderer-content-owner'
         AND r.key='desktop-last-route-v1'
       """
-    guard let raw = try? readRows(homes[profile - 1] + stateFile, sql).first?.first,
+    guard let raw = try? readRows(homeFor(profile) + stateFile, sql).first?.first,
       let obj = try? JSONSerialization.jsonObject(
         with: Data(raw.utf8), options: [.fragmentsAllowed]),
       let route = (obj as? String) ?? ((obj as? Object)?["route"] as? String),
@@ -442,7 +496,11 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard opening.isEmpty, !handingOff, Date().timeIntervalSince(lastCycle) > 0.65 else { return }
     let running = instances()
     guard let (active, source) = running.first(where: { $0.value.isActive }) else { return }
-    beginHandoff(source, from: active, to: nextProfile(active), thread: currentThread(active))
+    guard let next = profiles.next(active) else {
+      show()
+      return
+    }
+    beginHandoff(source, from: active, to: next, thread: currentThread(active))
   }
   @objc func releaseOther(_ sender: NSMenuItem) {
     let running = instances()
@@ -466,7 +524,7 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
       prefs.set(true, forKey: "confirmedQuit")
     }
     do {
-      try syncStore.collect(homes[from - 1])
+      try syncStore.collect(homeFor(from))
       guard fm.fileExists(atPath: bundle) else {
         throw ProfileIssue("ChatGPT is missing from Applications.")
       }
@@ -552,20 +610,13 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
       shortcut = nil
     }
   }
-  func nextProfile(_ current: Int) -> Int {
-    for offset in 1...5 {
-      let n = (current - 1 + offset) % 6 + 1
-      if n == 1 || fm.fileExists(atPath: homes[n - 1] + "/auth.json") { return n }
-    }
-    return 2
-  }
   func onboard() -> Bool {
     if prefs.bool(forKey: "acceptedSharedHistoryV1") { return true }
     app.activate(ignoringOtherApps: true)
     let alert = NSAlert()
     alert.messageText = "Welcome to Codex Account Manager"
     alert.informativeText =
-      "Use the people icon in the menu bar. Main is your existing Codex profile. Choose Profile 2 to sign in once, then press ⌃⌥⌘] to switch back with your local chat.\n\nAll profiles share local history, files, and runtime data. Project removals sync too. Only use accounts allowed to share this data. Switching quits the previous profile and can interrupt jobs. Finish tasks and save drafts first.\n\nThis experimental app updates local Codex databases. Back up your data before using it."
+      "Use the people icon in the menu bar. Main is your existing Codex profile. Choose Add Profile to sign in once, then press ⌃⌥⌘] to switch back with your local chat.\n\nAll profiles share local history, files, and runtime data. Project removals sync too. Only use accounts allowed to share this data. Switching quits the previous profile and can interrupt jobs. Finish tasks and save drafts first.\n\nThis experimental app updates local Codex databases. Back up your data before using it."
     alert.addButton(withTitle: "Continue with shared history")
     alert.addButton(withTitle: "Quit")
     guard alert.runModal() == .alertFirstButtonReturn else { return false }
@@ -616,10 +667,10 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let current =
       live.first(where: { $0.value.isActive })?.key ?? (live.count == 1 ? live.keys.first! : last)
     last = current
-    try? syncStore.collect(homes[last - 1])
+    try? syncStore.collect(homeFor(last))
     Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
       guard let self else { return }
-      try? syncStore.collect(homes[self.last - 1])
+      try? syncStore.collect(homeFor(self.last))
     }
     setupShortcut()
     syncShortcut()
@@ -650,8 +701,8 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
       r.target = self
       return r
     }
-    if handingOff {
-      _ = row("Waiting for Codex to close…")
+    if handingOff || !opening.isEmpty {
+      _ = row("Switching profiles…")
       return
     }
     _ = row("Codex Account Manager")
@@ -662,26 +713,43 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
       _ = row("Quit " + name(owner) + " and Continue Here", #selector(releaseOther(_:)), owner)
       menu.addItem(.separator())
     }
-    try? syncStore.collect(homes[last - 1])
-    for i in 1...6 {
+    try? syncStore.collect(homeFor(last))
+    for i in profiles.active {
       let suffix =
         opening.contains(i)
         ? "   ·   Opening…"
         : running[i] != nil
-          ? (syncStore.stale(homes[i - 1]) ? "   ·   Refresh pending" : "   ·   Open")
-          : i > 1 && !fm.fileExists(atPath: dir(i) + "/desktop") ? "   ·   Set up" : ""
-      let r = row(name(i) + suffix, #selector(selectProfile(_:)), i, String(i))
+          ? (syncStore.stale(homeFor(i)) ? "   ·   Refresh pending" : "   ·   Open")
+          : i > 1 && !fm.fileExists(atPath: homeFor(i) + "/auth.json") ? "   ·   Set up" : ""
+      let r = row(name(i) + suffix, #selector(selectProfile(_:)), i, i < 10 ? String(i) : "")
+      if i > 50 {
+        r.title = "\(i)  " + r.title
+        continue
+      }
       r.image = NSImage(
         systemSymbolName: "\(i).circle" + (i == last ? ".fill" : ""), accessibilityDescription: nil)
     }
     menu.addItem(.separator())
-    _ = row(
-      "Next Profile  →  " + name(nextProfile(last)), #selector(selectProfile(_:)),
-      nextProfile(last), "n")
-    _ = row(unavailable ? "Shortcut unavailable  ⌃⌥⌘]" : "Quit & Continue in Next Profile   ⌃⌥⌘]")
+    _ = row("Add Profile…", #selector(addProfile))
+    if let next = profiles.next(last) {
+      _ = row("Next Profile  →  " + name(next), #selector(selectProfile(_:)), next, "n")
+      _ = row(unavailable ? "Shortcut unavailable  ⌃⌥⌘]" : "Quit & Continue in Next Profile   ⌃⌥⌘]")
+    }
     addLibrary(running)
     menu.addItem(.separator())
-    _ = row("Rename Profiles…", #selector(rename))
+    func submenu(_ title: String, _ ids: [Int], _ action: Selector) {
+      guard !ids.isEmpty else { return }
+      let m = NSMenu(title: title)
+      row(title).submenu = m
+      for id in ids {
+        let r = m.addItem(withTitle: "\(id)  " + name(id), action: action, keyEquivalent: "")
+        r.tag = id
+        r.target = self
+      }
+    }
+    submenu("Rename Profile", profiles.active, #selector(rename(_:)))
+    submenu("Remove Profile", profiles.active.filter { $0 != 1 }, #selector(removeProfile(_:)))
+    submenu("Restore Profile", profiles.removed, #selector(restoreProfile(_:)))
     _ = row("How to Switch", #selector(help))
     menu.addItem(.separator())
     _ = row("Quit Switcher", #selector(quit), 0, "q")
@@ -700,7 +768,7 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
       return child
     }
     do {
-      let data = try library(homes[last - 1])
+      let data = try library(homeFor(last))
       let chats = try recent()
       let assignments = data["thread-project-assignments"] as? Object ?? [:]
       let projects = data["local-projects"] as? Object ?? [:]
@@ -774,39 +842,71 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc func help() {
     message(
       "Choose a number to switch",
-      "1 opens your original ChatGPT desktop profile. Choose 2–6 and sign in with a different account in each window. Rename them here to remember which is which.\n\nThe number in the menu bar tracks the last active profile. Press ⌃⌥⌘] while Codex is in front to quit this profile and reopen its current local chat in the next profile after the chat is released. Save drafts and finish running tasks first. Choosing another profile or Next Profile from the menu also quits this profile. The destination keeps its own chat.\n\nAfter switching, open Recent Chats or Projects from this menu to pick up saved work. Project changes sync across profiles. Switching to a stale idle window can relaunch it. Windows holding chat writer locks refresh on their next launch. Finish a turn before continuing it in another profile. Sign-ins and settings stay separate. Files on your Mac are shared. Use the switcher to reopen extra profiles. Quit Switcher leaves ChatGPT running."
+      "1 opens your original ChatGPT desktop profile. Choose Add Profile and sign in once for each additional account. Rename them here to remember which is which.\n\nThe number in the menu bar tracks the last active profile. Press ⌃⌥⌘] while Codex is in front to quit this profile and reopen its current local chat in the next profile after the chat is released. Save drafts and finish running tasks first. Choosing another profile or Next Profile from the menu also quits this profile. The destination keeps its own chat.\n\nAfter switching, open Recent Chats or Projects from this menu to pick up saved work. Project changes sync across profiles. Switching to a stale idle window can relaunch it. Windows holding chat writer locks refresh on their next launch. Finish a turn before continuing it in another profile. Sign-ins and settings stay separate. Files on your Mac are shared. Use the switcher to reopen extra profiles. Quit Switcher leaves ChatGPT running."
     )
   }
-  @objc func rename() {
+  func editLabel(_ id: Int?) -> String? {
     app.activate(ignoringOtherApps: true)
     let a = NSAlert()
-    a.messageText = "Rename profiles"
-    a.informativeText = "Use short labels. Leave a field blank to reset it."
-    let view = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 186))
-    var fields = [NSTextField]()
-    for i in 1...6 {
-      let y = (6 - i) * 31
-      let l = NSTextField(labelWithString: String(i))
-      l.frame = NSRect(x: 0, y: y + 2, width: 22, height: 22)
-      view.addSubview(l)
-      let f = NSTextField(string: name(i))
-      f.frame = NSRect(x: 24, y: y, width: 230, height: 24)
-      view.addSubview(f)
-      fields.append(f)
-    }
-    a.accessoryView = view
-    a.addButton(withTitle: "Save")
+    a.messageText = id == nil ? "Add Profile" : "Rename Profile"
+    a.informativeText =
+      id == nil
+      ? "Choose a label. Opening the new profile quits the current one. Save drafts and finish running tasks first."
+      : "Leave the label blank to use the default name."
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 270, height: 26))
+    field.placeholderString = "Optional name"
+    if let id { field.stringValue = name(id) }
+    a.accessoryView = field
+    a.window.initialFirstResponder = field
+    a.addButton(withTitle: id == nil ? "Add and Open" : "Save")
     a.addButton(withTitle: "Cancel")
-    a.window.initialFirstResponder = fields[0]
-    if a.runModal() == .alertFirstButtonReturn {
-      for (i, f) in fields.enumerated() {
-        let s = String(f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
-        prefs.set(s.isEmpty ? nil : s, forKey: "label\(i+1)")
-      }
+    guard a.runModal() == .alertFirstButtonReturn else { return nil }
+    return String(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
+  }
+  func label(_ id: Int, _ value: String) {
+    prefs.set(value.isEmpty ? nil : value, forKey: "label\(id)")
+  }
+  @objc func addProfile() {
+    guard opening.isEmpty, !handingOff, let value = editLabel(nil) else { return }
+    do {
+      let id = try profiles.add()
+      label(id, value)
+      let r = NSMenuItem()
+      r.tag = id
+      selectProfile(r)
+    } catch { message("Couldn’t add profile", error.localizedDescription) }
+  }
+  @objc func rename(_ sender: NSMenuItem) {
+    if let value = editLabel(sender.tag) { label(sender.tag, value) }
+  }
+  @objc func removeProfile(_ sender: NSMenuItem) {
+    let id = sender.tag
+    guard id > 1, opening.isEmpty, !handingOff else { return }
+    guard instances()[id] == nil else {
+      message(
+        "This profile is open", "Switch to another profile or quit this one before removing it.")
+      return
+    }
+    app.activate(ignoringOtherApps: true)
+    let a = NSAlert()
+    a.messageText = "Remove " + name(id) + "?"
+    a.informativeText =
+      "This removes the profile from switching and project sync. Its data and saved sign-in stay on this Mac. Use Restore Profile to bring it back. To revoke access, sign out in ChatGPT first."
+    a.addButton(withTitle: "Cancel")
+    a.addButton(withTitle: "Remove Profile")
+    guard a.runModal() == .alertSecondButtonReturn, instances()[id] == nil else { return }
+    do {
+      try profiles.remove(id)
+      if last == id { last = 1 }
+    } catch { message("Couldn’t remove profile", error.localizedDescription) }
+  }
+  @objc func restoreProfile(_ sender: NSMenuItem) {
+    do { try profiles.restore(sender.tag) } catch {
+      message("Couldn’t restore profile", error.localizedDescription)
     }
   }
   @objc func selectProfile(_ sender: NSMenuItem) {
-    guard !handingOff, opening.isEmpty, (1...6).contains(sender.tag) else { return }
+    guard !handingOff, opening.isEmpty, profiles.active.contains(sender.tag) else { return }
     pending = nil
     let running = instances()
     let from =
@@ -873,14 +973,14 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func switchTo(_ i: Int) {
-    guard !opening.contains(i) else { return }
-    do { try syncStore.collect(homes[last - 1]) } catch {
+    guard profiles.active.contains(i), !opening.contains(i) else { return }
+    do { try syncStore.collect(homeFor(last)) } catch {
       pending = nil
       message("Couldn’t sync projects", error.localizedDescription)
       return
     }
     if let a = instances()[i] {
-      if syncStore.stale(homes[i - 1]), i != last, idle(a), a.terminate() {
+      if syncStore.stale(homeFor(i)), i != last, idle(a), a.terminate() {
         opening.insert(i)
         waitForClose(i, a, 100)
         return
@@ -911,7 +1011,7 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         try prepare(home)
         args = launchArguments(home: home, desktop: desktop)
       }
-      try seedSidebar(homes[i - 1])
+      try seedSidebar(homeFor(i))
       p.arguments = args
       try p.run()
       opening.insert(i)
@@ -963,6 +1063,25 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
       nil, nil, nil) == SQLITE_OK)
   sqlite3_close(testDB)
   try syncStore.collect(mainHome)
+  precondition(profiles.active == [1] && profiles.next(1) == nil)
+  for n in 2...12 {
+    let newID = try profiles.add()
+    precondition(newID == n)
+    try fm.createDirectory(atPath: homeFor(n), withIntermediateDirectories: true)
+    if n != 3 { try Data().write(to: URL(fileURLWithPath: homeFor(n) + "/auth.json")) }
+  }
+  try profiles.remove(4)
+  profiles = ProfileList()
+  precondition(profiles.next(2) == 5 && profiles.next(12) == 1 && profiles.removed == [4])
+  let fresh = try profiles.add()
+  precondition(fresh == 13 && fm.fileExists(atPath: homeFor(4) + "/auth.json"))
+  try profiles.restore(4)
+  precondition(profiles.next(2) == 4 && ProfileList().active == Array(1...13))
+  do {
+    try profiles.remove(1)
+    fatalError("Removed Main")
+  } catch is ProfileIssue {}
+  print("Profile creation, sparse cycling, restore and Main protection passed.")
   try fm.createDirectory(atPath: homes[1], withIntermediateDirectories: true)
   try seedSidebar(homes[1])
   let seeded = try snapshot(homes[1])
