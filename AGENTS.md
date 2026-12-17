@@ -18,8 +18,8 @@ If working in a trusted checkout, inspect install.sh and run `/bin/sh ./install.
   dir=$(mktemp -d)
   trap 'rm -f "$dir/install.sh"; rmdir "$dir"' EXIT
   cd "$dir"
-  /usr/bin/curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 https://raw.githubusercontent.com/dylann4500/codex-account-manager/572a8a6930cb2309b93c50a028a5afa1496da5a4/install.sh -o install.sh
-  echo 'e271d0ae3d0f6dd2c12ac40dea2b38dd23bba67e02a5d5d625316629f2567025  install.sh' | /usr/bin/shasum -a 256 -c -
+  /usr/bin/curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 https://raw.githubusercontent.com/dylann4500/codex-account-manager/709e327f4ecb48992a88429f7072d78d29ff64c5/install.sh -o install.sh
+  echo '46176fd73e2ee1528501986f60a622e28843552d0aeeddf70cabcd714fbd2571  install.sh' | /usr/bin/shasum -a 256 -c -
   /bin/sh install.sh
   /bin/sh install.sh --check
 )
