@@ -18,8 +18,8 @@ If working in a trusted checkout, inspect install.sh and run `/bin/sh ./install.
   dir=$(mktemp -d)
   trap 'rm -f "$dir/install.sh"; rmdir "$dir"' EXIT
   cd "$dir"
-  /usr/bin/curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 https://raw.githubusercontent.com/dylann4500/codex-account-manager/7f8a30ddd17ad8e440b2a189b23110143903bd8a/install.sh -o install.sh
-  echo '21e6d3f4df86597d9d1c72d1f5cd056b5a277a4d4321a400d38ad7fbf9bd7136  install.sh' | /usr/bin/shasum -a 256 -c -
+  /usr/bin/curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 https://raw.githubusercontent.com/dylann4500/codex-account-manager/572a8a6930cb2309b93c50a028a5afa1496da5a4/install.sh -o install.sh
+  echo 'e271d0ae3d0f6dd2c12ac40dea2b38dd23bba67e02a5d5d625316629f2567025  install.sh' | /usr/bin/shasum -a 256 -c -
   /bin/sh install.sh
   /bin/sh install.sh --check
 )
@@ -29,7 +29,7 @@ If working in a trusted checkout, inspect install.sh and run `/bin/sh ./install.
 - If the installer stops, report the exact issue. Never bypass a checksum failure, disable Gatekeeper, strip quarantine, edit sign-ins, read secrets, or close ChatGPT for testing.
 - If ChatGPT is missing, direct the user to [the official Mac app](https://chatgpt.com/download/). If databases are missing, have them sign in and open a local Codex project, then reopen Codex Account Manager. If a previous switcher is running, ask them to quit that utility before opening the new app.
 - If macOS blocks the ad hoc signed app, the user can review [Apple’s instructions](https://support.apple.com/en-us/102445). Leave system approval to the user.
-- Distinguish an installed app from a successful launch. A launch request alone does not confirm onboarding. Report the verified install path, then only the remaining steps. The user reviews the shared-history notice and chooses Profile 2 from the people menu to sign in. Never sign in for them or select another profile from an active coding session. Doing so quits the host app.
+- Distinguish an installed app from a successful launch. A launch request alone does not confirm onboarding. Report the verified install path, then only the remaining steps. The user reviews the shared-history notice and chooses Add Profile from the people menu to sign in. Never sign in for them or select another profile from an active coding session. Doing so quits the host app.
 - After setup, the shortcut is Control + Option + Command + ] in Codex. A manual menu selection keeps the destination’s own view.
 
 ## Maintaining releases
