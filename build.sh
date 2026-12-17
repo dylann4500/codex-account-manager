@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-app="build/Thread Handoff.app"
+app="build/Codex Account Manager.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" build/App.iconset
 swiftc -D TESTING main.swift -o build/tests
 build/tests

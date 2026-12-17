@@ -14,8 +14,8 @@ for points in [16, 32, 128, 256, 512] {
     context.cgContext.scaleBy(x: ratio, y: ratio)
     let rect = NSRect(x: 60, y: 60, width: 904, height: 904)
     let tile = NSBezierPath(roundedRect: rect, xRadius: 205, yRadius: 205)
-    let a = NSColor(srgbRed: 0.07, green: 0.13, blue: 0.28, alpha: 1)
-    let b = NSColor(srgbRed: 0.13, green: 0.25, blue: 0.46, alpha: 1)
+    let a = NSColor(srgbRed: 0.02, green: 0.055, blue: 0.20, alpha: 1)
+    let b = NSColor(srgbRed: 0.085, green: 0.29, blue: 0.84, alpha: 1)
     NSGradient(starting: a, ending: b)!.draw(in: tile, angle: 75)
     for i in 0...1 {
       let path = NSBezierPath()
@@ -30,7 +30,7 @@ for points in [16, 32, 128, 256, 512] {
       path.lineWidth = 88
       path.lineCapStyle = .round
       path.lineJoinStyle = .round
-      (i == 0 ? NSColor(srgbRed: 0.28, green: 0.94, blue: 0.78, alpha: 1) : .white).setStroke()
+      (i == 0 ? NSColor(srgbRed: 0.42, green: 0.78, blue: 1.0, alpha: 1) : .white).setStroke()
       path.stroke()
       context.cgContext.translateBy(x: 1024, y: 1024)
       context.cgContext.rotate(by: .pi)

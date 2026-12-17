@@ -563,7 +563,7 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if prefs.bool(forKey: "acceptedSharedHistoryV1") { return true }
     app.activate(ignoringOtherApps: true)
     let alert = NSAlert()
-    alert.messageText = "Welcome to Thread Handoff"
+    alert.messageText = "Welcome to Codex Account Manager"
     alert.informativeText =
       "Use the people icon in the menu bar. Main is your existing Codex profile. Choose Profile 2 to sign in once, then press ⌃⌥⌘] to switch back with your local chat.\n\nAll profiles share local history, files, and runtime data. Project removals sync too. Only use accounts allowed to share this data. Switching quits the previous profile and can interrupt jobs. Finish tasks and save drafts first.\n\nThis experimental app updates local Codex databases. Back up your data before using it."
     alert.addButton(withTitle: "Continue with shared history")
@@ -572,7 +572,7 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard fm.fileExists(atPath: bundle) else {
       message(
         "ChatGPT is required",
-        "Install the ChatGPT Mac app in Applications, then open a local Codex project and launch Thread Handoff again."
+        "Install the ChatGPT Mac app in Applications, then open a local Codex project and launch Codex Account Manager again."
       )
       return false
     }
@@ -585,7 +585,7 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let a = NSAlert()
       a.messageText = "Open a local Codex project first"
       a.informativeText =
-        "Sign in to ChatGPT, open a local project in Codex, then reopen Thread Handoff. If you already have a project, this version of Codex may be incompatible.\n\n"
+        "Sign in to ChatGPT, open a local project in Codex, then reopen Codex Account Manager. If you already have a project, this version of Codex may be incompatible.\n\n"
         + error.localizedDescription
       a.addButton(withTitle: "Open ChatGPT")
       a.addButton(withTitle: "Cancel")
@@ -600,9 +600,9 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   func applicationDidFinishLaunching(_ note: Notification) {
     item.button?.image = NSImage(
-      systemSymbolName: "person.2.fill", accessibilityDescription: "Codex Profiles")
+      systemSymbolName: "person.2.fill", accessibilityDescription: "Codex Account Manager")
     item.button?.imagePosition = .imageLeading
-    item.button?.toolTip = "Codex Profiles"
+    item.button?.toolTip = "Codex Account Manager"
     menu.delegate = self
     item.menu = menu
     guard onboard() else {
@@ -654,7 +654,7 @@ class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
       _ = row("Waiting for Codex to close…")
       return
     }
-    _ = row("Codex Profiles")
+    _ = row("Codex Account Manager")
     if running[last] != nil, running.count > 1, let chat = currentThread(last),
       let writers = writerProfiles(chat, running: running), writers.count == 1,
       let owner = writers.first, owner > 0, owner != last
