@@ -3,9 +3,9 @@
 <p align="center">A Mac menu bar app for switching between up to six Codex accounts with one shared local workspace.</p>
 
 <p align="center">
-  <a href="https://github.com/dylann4500/codex-account-manager/releases/latest/download/Codex-Account-Manager.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download_for_macOS-185BE9?style=for-the-badge&amp;logo=apple&amp;logoColor=white"></a>
-  <a href="https://github.com/dylann4500/codex-account-manager/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/dylann4500/codex-account-manager?style=for-the-badge&amp;label=Release&amp;labelColor=0B1636&amp;color=16439A"></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-16439A?style=for-the-badge&amp;labelColor=0B1636"></a>
+  <a href="https://github.com/dylann4500/codex-account-manager/releases/latest/download/Codex-Account-Manager.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download_for_macOS-1268DB?style=for-the-badge&amp;logo=apple&amp;logoColor=white"></a>
+  <a href="https://github.com/dylann4500/codex-account-manager/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/dylann4500/codex-account-manager?style=for-the-badge&amp;label=Release&amp;labelColor=174A8E&amp;color=CAE6FF"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-CAE6FF?style=for-the-badge&amp;labelColor=174A8E"></a>
 </p>
 
 ![Profile menu and keyboard shortcut for continuing the same chat](docs/overview.png)
