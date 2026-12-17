@@ -8,6 +8,19 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-CAE6FF?style=for-the-badge&amp;labelColor=174A8E"></a>
 </p>
 
+### Install with a coding agent
+
+Copy this into an agent that can run commands on your Mac.
+
+```text
+Install Codex Account Manager on my Mac from https://github.com/dylann4500/codex-account-manager
+Follow AGENTS.md, verify the installation, and open the app. Leave my current Codex session running.
+```
+
+**For agents** · [Setup instructions](AGENTS.md) · [Installer](install.sh) · [Manual setup](#quick-start)
+
+The installer checks the download and installs the Mac app without admin rights on a fresh setup. You review the shared-history notice and sign in yourself. Only connect accounts allowed to share local chats and files.
+
 ![Profile menu and keyboard shortcut for continuing the same chat](docs/overview.png)
 
 <p align="center">
